@@ -1,6 +1,14 @@
 package class210;
 
 // 收集，java版
+// 一共有n个点，m条有向边，图中没有自环，也没有重边
+// 第i号边从a[i]指向b[i]，第i号点有arr[i]件物品
+// 一共k个人，依次从1号点出发，每步沿着有向边前进，可以随时停下
+// 每个点可以反复访问，第一个访问的人拿走全部物品，以后不会再有收益
+// 求这k个人最多能收集多少件物品
+// 1 <= n、m <= 2 * 10^5
+// 1 <= k <= 10
+// 1 <= arr[i] <= 10^9
 // 测试链接 : https://www.luogu.com.cn/problem/AT_abc214_h
 // 测试链接 : https://atcoder.jp/contests/abc214/tasks/abc214_h
 // 提交以下的code，提交时请把类名改成"Main"，可以通过所有测试用例
@@ -35,9 +43,6 @@ public class Code08_Collecting1 {
 	// 强连通分量的点权和
 	public static long[] sum = new long[MAXN];
 	public static int sccCnt;
-
-	// 强连通分量点权和的前缀和
-	public static long[] prefix = new long[MAXN];
 
 	// 原图和费用流图，使用同一套链式前向星
 	public static int[] head = new int[MAXN];
@@ -101,37 +106,48 @@ public class Code08_Collecting1 {
 	}
 
 	public static void condense(int s, int t) {
-		// 清空然后建立费用流图
+		// 原图清空，复用链式前向星，建立费用流的图
 		Arrays.fill(head, 1, n + 1, 0);
 		cntg = 1;
-		for (int i = 1; i <= sccCnt; i++) {
-			prefix[i] = prefix[i - 1] + sum[i];
-		}
-		int start = belong[1];
-		long c = prefix[sccCnt] - prefix[start];
-		addEdge(s, start, k, c);
-		addEdge(start, s, 0, -c);
-		for (int i = 1; i <= sccCnt; i++) {
-			int out = i + sccCnt;
-			// 第一个经过分量i的人取走全部物品，损失为0
-			addEdge(i, out, 1, 0);
+		addEdge(s, belong[1], k, 0);
+		addEdge(belong[1], s, 0, 0);
+		for (int i = 1, out = i + sccCnt; i <= sccCnt; i++, out++) {
+			// 第一个经过的人，拿走所有物品，收益为sum[i]
+			addEdge(i, out, 1, -sum[i]);
+			addEdge(out, i, 0, sum[i]);
+			// 后续的人也可以经过，但是收益为0
+			addEdge(i, out, k - 1, 0);
 			addEdge(out, i, 0, 0);
-			// 后来的人仍可经过，每人少拿sum[i]个物品
-			addEdge(i, out, k, sum[i]);
-			addEdge(out, i, 0, -sum[i]);
-			// 在分量i停下，跳过编号1到i-1的分量
-			c = prefix[i - 1];
-			addEdge(out, t, k, c);
-			addEdge(t, out, 0, -c);
+			// 每个人都可以在当前分量，选择结束行程
+			addEdge(out, t, k, 0);
+			addEdge(t, out, 0, 0);
 		}
 		for (int i = 1; i <= m; i++) {
 			int u = belong[a[i]];
 			int v = belong[b[i]];
 			if (u != v) {
-				// 跨分量边满足 u > v，从u走到v，跳过编号v+1到u-1的分量
-				c = prefix[u - 1] - prefix[v];
-				addEdge(u + sccCnt, v, k, c);
-				addEdge(v, u + sccCnt, 0, -c);
+				// 从分量u的出点走到分量v的入点，费用为0
+				addEdge(u + sccCnt, v, k, 0);
+				addEdge(v, u + sccCnt, 0, 0);
+			}
+		}
+	}
+
+	// 缩点之后转成DAG，利用拓扑序求最短距离作为初始势能，替代spfa
+	public static void init(int s) {
+		Arrays.fill(h, 1, n + 1, INF);
+		h[s] = h[belong[1]] = 0;
+		// 分量编号从大到小，对应拓扑序从前到后，讲解190讲了
+		for (int i = sccCnt, out = i + sccCnt; i >= 1; i--, out--) {
+			if (h[i] != INF) {
+				// 建图时费用已经转化，从入点到出点，收集物品的那条边，费用为-sum[i]
+				h[out] = h[i] - sum[i];
+				for (int e = head[out]; e > 0; e = nxt[e]) {
+					int v = to[e];
+					if (weight[e] > 0) {
+						h[v] = Math.min(h[v], h[out]);
+					}
+				}
 			}
 		}
 	}
@@ -167,9 +183,11 @@ public class Code08_Collecting1 {
 		}
 	}
 
-	// 初始有容量的边，费用都是非负的，可以跳过spfa，不然会超时
+	// 初始时只看剩余容量大于0的边，整张图是DAG，可以利用拓扑序求出初始势能
+	// 不要使用spfa，因为本题的数据量大，spfa会超时
 	public static boolean ssp(int s, int t) {
 		maxflow = mincost = 0;
+		init(s);
 		dijkstra(s);
 		while (flow[t] != -1) {
 			maxflow += flow[t];
@@ -207,14 +225,12 @@ public class Code08_Collecting1 {
 				tarjan(i);
 			}
 		}
-		// 分量i的入点为i，出点为i+sccCnt
 		n = sccCnt << 1;
 		int s = ++n;
 		int t = ++n;
 		condense(s, t);
 		ssp(s, t);
-		// 每人先计入所有物品，再减去跳过和重复经过分量造成的总损失
-		out.println(k * prefix[sccCnt] - mincost);
+		out.println(-mincost);
 		out.flush();
 		out.close();
 	}
